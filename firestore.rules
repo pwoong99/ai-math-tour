@@ -1,5 +1,5 @@
 rules_version = '2';
-// webapp-hub 프로젝트 전체 보안 규칙 — 웹앱 모음 페이지 · 신대 시네마 스낵바(cgv) · AI수학투어(mathTour_)가 함께 써요.
+// webapp-hub 프로젝트 전체 보안 규칙 — 웹앱 모음 페이지 · 신대 시네마 스낵바(cgv) · AI수학투어(mathTour_) · 하루 네 글자 한자(hanja_)가 함께 써요.
 // 이 파일 하나를 Firebase 콘솔 → Firestore → 규칙에 통째로 붙여 넣고 「게시」하세요.
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -49,11 +49,19 @@ service cloud.firestore {
     }
 
     // ===== 신대 시네마 스낵바 (cgv/) — 워크숍 간식 주문 =====
-    // 주문: 누구나 보기·주문·취소, 고치기는 안 됨 (한 사람당 1만 원, 최대 3명)
+    // 주문: 누구나 보기·주문·취소 (한 사람당 1만 원, 최대 3명)
+    // 고치기는 관리자의 팝콘 맛(flavors)·맛 변경 개수(popcornUp)·세트 음료(drinks)만 가능
     match /cgvOrder_orders/{orderId} {
       allow read, delete: if true;
-      allow update: if false;
-      allow create: if request.resource.data.keys().hasOnly(['names', 'people', 'items', 'total', 'memo', 'createdAt'])
+      allow update: if request.resource.data.diff(resource.data).affectedKeys().hasOnly(['popcornUp', 'flavors', 'drinks'])
+        && request.resource.data.popcornUp is int
+        && request.resource.data.popcornUp >= 0
+        && request.resource.data.popcornUp <= 40
+        && (!('flavors' in request.resource.data)
+            || (request.resource.data.flavors is list && request.resource.data.flavors.size() <= 40))
+        && (!('drinks' in request.resource.data)
+            || (request.resource.data.drinks is list && request.resource.data.drinks.size() <= 40));
+      allow create: if request.resource.data.keys().hasOnly(['names', 'people', 'items', 'total', 'popcornUp', 'memo', 'createdAt'])
         && request.resource.data.names is list
         && request.resource.data.names.size() >= 1
         && request.resource.data.names.size() <= 3
@@ -63,7 +71,10 @@ service cloud.firestore {
         && request.resource.data.items.size() <= 40
         && request.resource.data.total is int
         && request.resource.data.total > 0
-        && request.resource.data.total <= request.resource.data.people * 10000
+        && request.resource.data.get('popcornUp', 0) is int
+        && request.resource.data.get('popcornUp', 0) >= 0
+        && request.resource.data.get('popcornUp', 0) <= 40
+        && request.resource.data.total + request.resource.data.get('popcornUp', 0) * 1000 <= request.resource.data.people * 10000
         && request.resource.data.memo is string
         && request.resource.data.memo.size() <= 100
         && request.resource.data.createdAt == request.time
@@ -176,6 +187,17 @@ service cloud.firestore {
         && pid == request.resource.data.teamId + '_' + request.resource.data.qid
       );
       allow delete: if isTourAdmin();
+    }
+
+    // ───────── 하루 네 글자 한자 (hanja_) ─────────
+    // 딸의 공부 진도 한 문서만 읽고 쓰기 (어느 기기에서 열어도 같은 진도), 지우기는 안 됨
+    match /hanja_progress/{docId} {
+      allow read: if docId == 'kid-dc104d77c90b1efc';
+      allow create, update: if docId == 'kid-dc104d77c90b1efc'
+        && request.resource.data.keys().hasOnly(['state', 'savedAt'])
+        && request.resource.data.state is string
+        && request.resource.data.state.size() < 200000
+        && request.resource.data.savedAt is int;
     }
 
   }
